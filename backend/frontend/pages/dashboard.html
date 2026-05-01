@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard – TaskFlow</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="layout">
+  <div class="sidebar" id="sidebar"></div>
+  <main class="main">
+    <div class="page-header">
+      <div>
+        <div class="page-title" id="greeting">Good morning 👋</div>
+        <div style="color:var(--muted);font-size:14px;margin-top:4px">Here's what's happening today</div>
+      </div>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-card accent"><div class="stat-label">Total Tasks</div><div class="stat-value" id="stat-total">—</div></div>
+      <div class="stat-card warning"><div class="stat-label">In Progress</div><div class="stat-value" id="stat-inprogress">—</div></div>
+      <div class="stat-card success"><div class="stat-label">Completed</div><div class="stat-value" id="stat-done">—</div></div>
+      <div class="stat-card danger"><div class="stat-label">Overdue</div><div class="stat-value" id="stat-overdue">—</div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div class="card">
+        <div class="section-title">⏰ Overdue Tasks</div>
+        <div id="overdue-list"><div class="empty"><div class="icon">🎉</div><p>No overdue tasks!</p></div></div>
+      </div>
+      <div class="card">
+        <div class="section-title">🔥 My Active Tasks</div>
+        <div id="active-list"><div class="empty"><div class="icon">✅</div><p>No tasks yet</p></div></div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="../js/utils.js"></script>
+<script>
+  if (!Auth.guard()) throw '';
+  renderSidebar('dashboard');
+  const user = Auth.user();
+  const h = new Date().getHours();
+  document.getElementById('greeting').textContent = `Good ${h<12?'morning':h<17?'afternoon':'evening'}, ${user.name} 👋`;
+  async function load() {
+    try {
+      const [stats, overdue, active] = await Promise.all([
+        API.get('/tasks/stats'), API.get('/tasks/overdue'), API.get('/tasks?status=in_progress')
+      ]);
+      document.getElementById('stat-total').textContent = stats.total;
+      document.getElementById('stat-inprogress').textContent = stats.inProgress;
+      document.getElementById('stat-done').textContent = stats.done;
+      document.getElementById('stat-overdue').textContent = stats.overdue;
+      const ol = document.getElementById('overdue-list');
+      ol.innerHTML = overdue.length ? overdue.slice(0,5).map(t => `
+        <div style="padding:10px 0;border-bottom:1px solid var(--border);font-size:13px">
+          <div style="font-weight:600">${t.title}</div>
+          <div style="color:var(--danger);margin-top:2px">Due: ${fmtDate(t.dueDate)} · ${t.project?.name||''}</div>
+        </div>`).join('') : '<div class="empty"><div class="icon">🎉</div><p>No overdue tasks!</p></div>';
+      const al = document.getElementById('active-list');
+      al.innerHTML = active.length ? active.slice(0,5).map(t => `
+        <div style="padding:10px 0;border-bottom:1px solid var(--border);font-size:13px">
+          <div style="font-weight:600">${t.title}</div>
+          <div style="color:var(--muted);margin-top:2px">${t.project?.name||''} · <span class="badge badge-${t.priority}">${t.priority}</span></div>
+        </div>`).join('') : '<div class="empty"><div class="icon">✅</div><p>No active tasks</p></div>';
+    } catch(e) { toast(e.message, 'error'); }
+  }
+  load();
+</script>
+</body></html>

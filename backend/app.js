@@ -13,7 +13,7 @@ app.use(express.json());
 app.use('/api', require('./routes/index'));
 
 // Serve frontend in production
-const frontendPath = path.join(__dirname, '../frontend');
+const frontendPath = path.join(__dirname, 'frontend');
 app.use(express.static(frontendPath));
 app.get('*', (req, res) => {
   const indexFile = path.join(frontendPath, 'index.html');

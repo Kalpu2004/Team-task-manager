@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Users – TaskFlow</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="layout">
+  <div class="sidebar" id="sidebar"></div>
+  <main class="main">
+    <div class="page-header"><div class="page-title">👥 Users</div></div>
+    <div class="card"><div id="users-table"><div class="empty"><div class="icon">⏳</div><p>Loading...</p></div></div></div>
+  </main>
+</div>
+<script src="../js/utils.js"></script>
+<script>
+  if (!Auth.guard()) throw '';
+  if (!Auth.isAdmin()) { location.href = 'dashboard.html'; throw ''; }
+  renderSidebar('users');
+  const me = Auth.user();
+  async function load() {
+    try {
+      const users = await API.get('/users');
+      document.getElementById('users-table').innerHTML = `<div class="table-wrap"><table>
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th><th>Actions</th></tr></thead>
+        <tbody>${users.map(u => `<tr>
+          <td><div style="display:flex;align-items:center;gap:10px">
+            <div class="avatar" style="width:30px;height:30px;font-size:12px">${u.name[0].toUpperCase()}</div>
+            <span style="font-weight:600">${u.name}</span>${u.id===me.id?'<span class="badge badge-admin" style="margin-left:6px">You</span>':''}
+          </div></td>
+          <td style="color:var(--muted)">${u.email}</td>
+          <td><span class="badge badge-${u.role}">${u.role}</span></td>
+          <td style="color:var(--muted)">${fmtDate(u.createdAt)}</td>
+          <td><div style="display:flex;gap:6px">
+            ${u.id !== me.id ? `
+              <button class="btn btn-ghost btn-sm" onclick="toggleRole('${u.id}','${u.role}')">${u.role==='admin'?'→ Member':'→ Admin'}</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteUser('${u.id}','${u.name}')">🗑️</button>` : '<span style="color:var(--muted);font-size:12px">—</span>'}
+          </div></td>
+        </tr>`).join('')}</tbody>
+      </table></div>`;
+    } catch(e) { toast(e.message, 'error'); }
+  }
+  async function toggleRole(id, current) {
+    const newRole = current === 'admin' ? 'member' : 'admin';
+    if (!confirm(`Change role to ${newRole}?`)) return;
+    try { await API.patch(`/users/${id}/role`, { role: newRole }); toast('Role updated'); load(); } catch(e) { toast(e.message, 'error'); }
+  }
+  async function deleteUser(id, name) {
+    if (!confirm(`Delete user "${name}"?`)) return;
+    try { await API.del(`/users/${id}`); toast('User deleted'); load(); } catch(e) { toast(e.message, 'error'); }
+  }
+  load();
+</script>
+</body></html>

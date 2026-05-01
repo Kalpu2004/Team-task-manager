@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tasks – TaskFlow</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="layout">
+  <div class="sidebar" id="sidebar"></div>
+  <main class="main">
+    <div class="page-header">
+      <div>
+        <div class="page-title">✅ Tasks</div>
+        <div id="project-label" style="color:var(--muted);font-size:13px;margin-top:4px"></div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-ghost" id="view-toggle" onclick="toggleView()">📋 List</button>
+        <button class="btn btn-primary" onclick="openCreate()">+ New Task</button>
+      </div>
+    </div>
+    <div class="filters">
+      <select id="f-project" onchange="load()"><option value="">All Projects</option></select>
+      <select id="f-status" onchange="load()"><option value="">All Status</option><option value="todo">Todo</option><option value="in_progress">In Progress</option><option value="done">Done</option></select>
+      <select id="f-priority" onchange="load()"><option value="">All Priority</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+    </div>
+    <div id="tasks-view"></div>
+  </main>
+</div>
+<div class="modal-overlay" id="taskModal">
+  <div class="modal">
+    <div class="modal-title" id="task-modal-title">New Task</div>
+    <input type="hidden" id="t-id" />
+    <div class="form-group"><label>Title *</label><input id="t-title" placeholder="Task title" /></div>
+    <div class="form-group"><label>Description</label><textarea id="t-desc" placeholder="Details..."></textarea></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="form-group"><label>Status</label>
+        <select id="t-status"><option value="todo">Todo</option><option value="in_progress">In Progress</option><option value="done">Done</option></select>
+      </div>
+      <div class="form-group"><label>Priority</label>
+        <select id="t-priority"><option value="medium">Medium</option><option value="low">Low</option><option value="high">High</option></select>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="form-group"><label>Project *</label><select id="t-project"></select></div>
+      <div class="form-group"><label>Assignee</label><select id="t-assignee"><option value="">Unassigned</option></select></div>
+    </div>
+    <div class="form-group"><label>Due Date</label><input id="t-due" type="date" /></div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="modal.close('taskModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveTask()">Save</button>
+    </div>
+  </div>
+</div>
+<script src="../js/utils.js"></script>
+<script>
+  if (!Auth.guard()) throw '';
+  renderSidebar('tasks');
+  let viewMode = 'kanban', projects = [], users = [];
+  const params = new URLSearchParams(location.search);
+  async function init() {
+    try {
+      [projects, users] = await Promise.all([API.get('/projects'), Auth.isAdmin() ? API.get('/users') : Promise.resolve([Auth.user()])]);
+      const fp = document.getElementById('f-project');
+      projects.forEach(p => { fp.innerHTML += `<option value="${p.id}">${p.name}</option>`; });
+      if (params.get('project')) { fp.value = params.get('project'); document.getElementById('project-label').textContent = 'Filtered by project'; }
+      load();
+    } catch(e) { toast(e.message, 'error'); }
+  }
+  async function load() {
+    const qs = new URLSearchParams();
+    const fp = document.getElementById('f-project').value;
+    const fs = document.getElementById('f-status').value;
+    if (fp) qs.set('projectId', fp);
+    if (fs) qs.set('status', fs);
+    try {
+      let tasks = await API.get(`/tasks?${qs}`);
+      const fp2 = document.getElementById('f-priority').value;
+      if (fp2) tasks = tasks.filter(t => t.priority === fp2);
+      viewMode === 'kanban' ? renderKanban(tasks) : renderList(tasks);
+    } catch(e) { toast(e.message, 'error'); }
+  }
+  function toggleView() {
+    viewMode = viewMode === 'kanban' ? 'list' : 'kanban';
+    document.getElementById('view-toggle').textContent = viewMode === 'kanban' ? '📋 List' : '🗂 Kanban';
+    load();
+  }
+  function renderKanban(tasks) {
+    const cols = { todo: [], in_progress: [], done: [] };
+    tasks.forEach(t => cols[t.status]?.push(t));
+    document.getElementById('tasks-view').innerHTML = `<div class="kanban">
+      ${[['todo','📝 Todo'],['in_progress','⚡ In Progress'],['done','✅ Done']].map(([s,label]) => `
+      <div class="kanban-col">
+        <div class="kanban-col-title">${label} <span style="background:var(--bg);padding:2px 8px;border-radius:20px;font-size:11px">${cols[s].length}</span></div>
+        ${cols[s].map(t => taskCard(t)).join('') || '<div style="color:var(--muted);font-size:13px;text-align:center;padding:20px">Empty</div>'}
+      </div>`).join('')}
+    </div>`;
+  }
+  function renderList(tasks) {
+    document.getElementById('tasks-view').innerHTML = `<div class="card">
+      ${tasks.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>Title</th><th>Project</th><th>Assignee</th><th>Status</th><th>Priority</th><th>Due</th><th>Actions</th></tr></thead>
+        <tbody>${tasks.map(t => `<tr>
+          <td style="font-weight:600">${t.title}</td>
+          <td style="color:var(--muted)">${t.project?.name||'—'}</td>
+          <td>${t.assignee?.name||'—'}</td>
+          <td><span class="badge badge-${t.status}">${t.status.replace('_',' ')}</span></td>
+          <td><span class="badge badge-${t.priority}">${t.priority}</span></td>
+          <td style="color:${isOverdue(t.dueDate,t.status)?'var(--danger)':'inherit'}">${fmtDate(t.dueDate)}</td>
+          <td><div style="display:flex;gap:4px">
+            <button class="btn btn-ghost btn-sm" onclick='openEdit(${JSON.stringify(t).replace(/'/g,"&#39;")})'>✏️</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteTask('${t.id}')">🗑️</button>
+          </div></td>
+        </tr>`).join('')}</tbody>
+      </table></div>` : '<div class="empty"><div class="icon">✅</div><p>No tasks found</p></div>'}
+    </div>`;
+  }
+  function taskCard(t) {
+    return `<div class="task-card" onclick='openEdit(${JSON.stringify(t).replace(/'/g,"&#39;")})'>
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+        <span class="badge badge-${t.priority}">${t.priority}</span>
+        ${isOverdue(t.dueDate,t.status) ? '<span class="badge badge-overdue">overdue</span>' : ''}
+      </div>
+      <h4>${t.title}</h4>
+      ${t.description ? `<div style="font-size:12px;color:var(--muted);margin-top:4px">${t.description.slice(0,60)}${t.description.length>60?'...':''}</div>` : ''}
+      <div class="meta"><span>👤 ${t.assignee?.name||'Unassigned'}</span><span>${fmtDate(t.dueDate)}</span></div>
+    </div>`;
+  }
+  function openCreate() {
+    document.getElementById('task-modal-title').textContent = 'New Task';
+    document.getElementById('t-id').value = '';
+    ['t-title','t-desc'].forEach(id => document.getElementById(id).value = '');
+    document.getElementById('t-status').value = 'todo';
+    document.getElementById('t-priority').value = 'medium';
+    document.getElementById('t-due').value = '';
+    populateSelects(); modal.open('taskModal');
+  }
+  function openEdit(t) {
+    document.getElementById('task-modal-title').textContent = 'Edit Task';
+    document.getElementById('t-id').value = t.id;
+    document.getElementById('t-title').value = t.title;
+    document.getElementById('t-desc').value = t.description || '';
+    document.getElementById('t-status').value = t.status;
+    document.getElementById('t-priority').value = t.priority;
+    document.getElementById('t-due').value = t.dueDate || '';
+    populateSelects(t.projectId, t.assigneeId); modal.open('taskModal');
+  }
+  function populateSelects(selProject, selAssignee) {
+    document.getElementById('t-project').innerHTML = projects.map(p => `<option value="${p.id}" ${p.id===selProject?'selected':''}>${p.name}</option>`).join('');
+    document.getElementById('t-assignee').innerHTML = '<option value="">Unassigned</option>' + users.map(u => `<option value="${u.id}" ${u.id===selAssignee?'selected':''}>${u.name}</option>`).join('');
+    if (document.getElementById('f-project').value) document.getElementById('t-project').value = document.getElementById('f-project').value;
+  }
+  async function saveTask() {
+    const id = document.getElementById('t-id').value;
+    const title = document.getElementById('t-title').value.trim();
+    if (!title) return toast('Title required', 'error');
+    const body = { title, description: document.getElementById('t-desc').value, status: document.getElementById('t-status').value, priority: document.getElementById('t-priority').value, projectId: document.getElementById('t-project').value, assigneeId: document.getElementById('t-assignee').value || null, dueDate: document.getElementById('t-due').value || null };
+    try { id ? await API.put(`/tasks/${id}`, body) : await API.post('/tasks', body); modal.close('taskModal'); toast(id ? 'Updated!' : 'Task created!'); load(); }
+    catch(e) { toast(e.message, 'error'); }
+  }
+  async function deleteTask(id) {
+    if (!confirm('Delete this task?')) return;
+    try { await API.del(`/tasks/${id}`); toast('Deleted'); load(); } catch(e) { toast(e.message, 'error'); }
+  }
+  init();
+</script>
+</body></html>
