@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Projects – TaskFlow</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="layout">
+  <div class="sidebar" id="sidebar"></div>
+  <main class="main">
+    <div class="page-header">
+      <div class="page-title">📁 Projects</div>
+      <button class="btn btn-primary" onclick="modal.open('createModal')">+ New Project</button>
+    </div>
+    <div id="projects-grid" class="projects-grid"></div>
+  </main>
+</div>
+<div class="modal-overlay" id="createModal">
+  <div class="modal">
+    <div class="modal-title">New Project</div>
+    <div class="form-group"><label>Name</label><input id="p-name" placeholder="Project name" /></div>
+    <div class="form-group"><label>Description</label><textarea id="p-desc" placeholder="What's this project about?"></textarea></div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="modal.close('createModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="createProject()">Create</button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="membersModal">
+  <div class="modal" style="max-width:560px">
+    <div class="modal-title">Manage Members</div>
+    <div id="members-list" style="margin-bottom:16px"></div>
+    <div style="border-top:1px solid var(--border);padding-top:16px">
+      <div class="section-title" style="font-size:14px">Add Member by Email</div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <input id="invite-email" placeholder="member@email.com" style="flex:1" />
+        <select id="invite-role" style="width:120px"><option value="member">Member</option><option value="admin">Admin</option></select>
+        <button class="btn btn-primary btn-sm" onclick="addMember()">Add</button>
+      </div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-ghost" onclick="modal.close('membersModal')">Close</button></div>
+  </div>
+</div>
+<div class="modal-overlay" id="editModal">
+  <div class="modal">
+    <div class="modal-title">Edit Project</div>
+    <input type="hidden" id="edit-id" />
+    <div class="form-group"><label>Name</label><input id="edit-name" /></div>
+    <div class="form-group"><label>Description</label><textarea id="edit-desc"></textarea></div>
+    <div class="form-group"><label>Status</label>
+      <select id="edit-status"><option value="active">Active</option><option value="completed">Completed</option><option value="archived">Archived</option></select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="modal.close('editModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="updateProject()">Save</button>
+    </div>
+  </div>
+</div>
+<script src="../js/utils.js"></script>
+<script>
+  if (!Auth.guard()) throw '';
+  renderSidebar('projects');
+  let currentProjectId = null;
+  async function load() {
+    try {
+      const projects = await API.get('/projects');
+      const grid = document.getElementById('projects-grid');
+      if (!projects.length) { grid.innerHTML = '<div class="empty"><div class="icon">📁</div><p>No projects yet. Create one!</p></div>'; return; }
+      grid.innerHTML = projects.map(p => `
+        <div class="project-card" onclick="goTasks('${p.id}')">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
+            <h3>${p.name}</h3><span class="badge badge-${p.status}">${p.status}</span>
+          </div>
+          <p>${p.description || 'No description'}</p>
+          <div class="project-meta">
+            <span>👤 ${p.owner?.name || 'Unknown'}</span>
+            <div style="display:flex;gap:6px" onclick="event.stopPropagation()">
+              <button class="btn btn-ghost btn-sm" onclick="openMembers('${p.id}')">👥</button>
+              <button class="btn btn-ghost btn-sm" onclick='openEdit(${JSON.stringify(p).replace(/"/g,"&quot;")})'>✏️</button>
+              ${Auth.isAdmin() || p.ownerId === Auth.user()?.id ? `<button class="btn btn-danger btn-sm" onclick="deleteProject('${p.id}')">🗑️</button>` : ''}
+            </div>
+          </div>
+        </div>`).join('');
+    } catch(e) { toast(e.message, 'error'); }
+  }
+  function goTasks(id) { location.href = `tasks.html?project=${id}`; }
+  async function createProject() {
+    const name = document.getElementById('p-name').value.trim();
+    if (!name) return toast('Name required', 'error');
+    try {
+      await API.post('/projects', { name, description: document.getElementById('p-desc').value });
+      modal.close('createModal'); document.getElementById('p-name').value = ''; document.getElementById('p-desc').value = '';
+      toast('Project created!'); load();
+    } catch(e) { toast(e.message, 'error'); }
+  }
+  function openEdit(p) {
+    document.getElementById('edit-id').value = p.id;
+    document.getElementById('edit-name').value = p.name;
+    document.getElementById('edit-desc').value = p.description || '';
+    document.getElementById('edit-status').value = p.status;
+    modal.open('editModal');
+  }
+  async function updateProject() {
+    const id = document.getElementById('edit-id').value;
+    try {
+      await API.put(`/projects/${id}`, { name: document.getElementById('edit-name').value, description: document.getElementById('edit-desc').value, status: document.getElementById('edit-status').value });
+      modal.close('editModal'); toast('Updated!'); load();
+    } catch(e) { toast(e.message, 'error'); }
+  }
+  async function deleteProject(id) {
+    if (!confirm('Delete this project and all its tasks?')) return;
+    try { await API.del(`/projects/${id}`); toast('Deleted'); load(); } catch(e) { toast(e.message, 'error'); }
+  }
+  async function openMembers(id) { currentProjectId = id; modal.open('membersModal'); await loadMembers(id); }
+  async function loadMembers(id) {
+    try {
+      const p = await API.get(`/projects/${id}`);
+      const list = document.getElementById('members-list');
+      list.innerHTML = p.members?.length ? p.members.map(m => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px">
+          <div><strong>${m.name}</strong> <span style="color:var(--muted)">${m.email}</span></div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="badge badge-${m.ProjectMember?.role||'member'}">${m.ProjectMember?.role||'member'}</span>
+            ${Auth.isAdmin() ? `<button class="btn btn-danger btn-sm" onclick="removeMember('${id}','${m.id}')">✕</button>` : ''}
+          </div>
+        </div>`).join('') : '<p style="color:var(--muted);font-size:13px">No members yet.</p>';
+    } catch(e) { toast(e.message, 'error'); }
+  }
+  async function addMember() {
+    const email = document.getElementById('invite-email').value.trim();
+    const role = document.getElementById('invite-role').value;
+    if (!email) return toast('Email required', 'error');
+    try { await API.post(`/projects/${currentProjectId}/members`, { email, role }); document.getElementById('invite-email').value = ''; toast('Member added!'); loadMembers(currentProjectId); }
+    catch(e) { toast(e.message, 'error'); }
+  }
+  async function removeMember(pid, uid) {
+    try { await API.del(`/projects/${pid}/members/${uid}`); toast('Removed'); loadMembers(pid); } catch(e) { toast(e.message, 'error'); }
+  }
+  load();
+</script>
+</body></html>

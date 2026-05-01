@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Register – TaskFlow</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-logo">🚀</div>
+    <div class="auth-title">Create account</div>
+    <div class="auth-sub">First user becomes Admin automatically</div>
+    <div id="err" class="error-msg" style="display:none"></div>
+    <div class="form-group"><label>Full Name</label><input id="name" type="text" placeholder="John Doe" required></div>
+    <div class="form-group"><label>Email</label><input id="email" type="email" placeholder="you@example.com" required></div>
+    <div class="form-group"><label>Password</label><input id="password" type="password" placeholder="Min 6 characters" required></div>
+    <button class="btn btn-primary" style="width:100%" onclick="register()">Create Account</button>
+    <div class="auth-link">Have an account? <a href="login.html">Sign in</a></div>
+  </div>
+</div>
+<script src="../js/utils.js"></script>
+<script>
+  if (Auth.token()) location.href = 'dashboard.html';
+  async function register() {
+    const name = document.getElementById('name').value.trim();
+    const email = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+    const err = document.getElementById('err');
+    err.style.display = 'none';
+    if (password.length < 6) { err.textContent = 'Password must be at least 6 characters'; err.style.display = 'block'; return; }
+    try {
+      const data = await API.post('/auth/register', { name, email, password });
+      Auth.save(data.token, data.user);
+      location.href = 'dashboard.html';
+    } catch(e) { err.textContent = e.message; err.style.display = 'block'; }
+  }
+  document.addEventListener('keydown', e => { if (e.key === 'Enter') register(); });
+</script>
+</body></html>
