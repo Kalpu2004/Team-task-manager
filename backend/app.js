@@ -13,9 +13,13 @@ app.use(express.json());
 app.use('/api', require('./routes/index'));
 
 // Serve frontend in production
-app.use(express.static(path.join(__dirname, '../frontend')));
+const frontendPath = path.join(__dirname, '../frontend');
+app.use(express.static(frontendPath));
 app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, '../frontend/index.html'));
+  const indexFile = path.join(frontendPath, 'index.html');
+  res.sendFile(indexFile, (err) => {
+    if (err) res.status(404).send('Frontend not found: ' + indexFile);
+  });
 });
 
 const PORT = process.env.PORT || 5000;
