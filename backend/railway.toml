@@ -3,5 +3,4 @@ builder = "NIXPACKS"
 
 [deploy]
 startCommand = "node app.js"
-healthcheckPath = "/api/auth/me"
 restartPolicyType = "ON_FAILURE"
